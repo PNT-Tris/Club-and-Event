@@ -1,9 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Check, Crown, Mail, MapPin, Plus, ShieldCheck, Trash2, UserPlus, Users, X } from 'lucide-react';
+import { ArrowLeft, CalendarDays, Check, Crown, Edit3, Mail, MapPin, Plus, ShieldCheck, Trash2, UserPlus, Users, X } from 'lucide-react';
 import { request } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { Empty, ErrorMessage, Loading, SuccessMessage } from '../components';
+
+const localDateTime = (date) => {
+  const offset = date.getTimezoneOffset() * 60000;
+  return new Date(date.getTime() - offset).toISOString().slice(0, 16);
+};
+const blankEvent = () => ({ title: '', description: '', category: 'Workshop', location: '', startAt: localDateTime(new Date(Date.now() + 7 * 86400000)), capacity: 50, status: 'published', requiresClubMembership: false });
 
 export default function ClubDetail() {
   const { id } = useParams();
@@ -12,9 +18,12 @@ export default function ClubDetail() {
   const [club, setClub] = useState(null);
   const [membership, setMembership] = useState(null);
   const [members, setMembers] = useState([]);
+  const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [email, setEmail] = useState('');
+  const [eventForm, setEventForm] = useState(blankEvent);
+  const [editingEvent, setEditingEvent] = useState(null);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const canManage = user?.role === 'admin' || ['owner', 'moderator'].includes(membership?.role) && membership?.status === 'approved';
@@ -26,8 +35,13 @@ export default function ClubDetail() {
     setClub((current) => current ? { ...current, membersCount: roster.filter((item) => item.status === 'approved').length } : current);
   }, [id]);
 
+  const loadEvents = useCallback(async () => {
+    const data = await request(`/events/club/${id}/manage`);
+    setEvents(data.events || []);
+  }, [id]);
+
   const loadPage = useCallback(async () => {
-    setLoading(true); setError(''); setClub(null); setMembership(null); setMembers([]);
+    setLoading(true); setError(''); setClub(null); setMembership(null); setMembers([]); setEvents([]);
     try {
       const clubData = await request(`/clubs/${id}`);
       setClub(clubData.club);
@@ -36,12 +50,12 @@ export default function ClubDetail() {
         setMembership(membershipData.membership);
         const current = membershipData.membership;
         if (user.role === 'admin' || (current?.status === 'approved' && ['owner', 'moderator'].includes(current.role))) {
-          await loadMembers();
-        } else { setMembers([]); }
-      } else { setMembership(null); setMembers([]); }
+          await Promise.all([loadMembers(), loadEvents()]);
+        } else { setMembers([]); setEvents([]); }
+      } else { setMembership(null); setMembers([]); setEvents([]); }
     } catch (err) { setError(err.message); }
     finally { setLoading(false); }
-  }, [id, user, loadMembers]);
+  }, [id, user, loadMembers, loadEvents]);
 
   useEffect(() => { loadPage(); }, [loadPage]);
 
@@ -92,6 +106,29 @@ export default function ClubDetail() {
     finally { setBusy(false); }
   }
 
+  function startEditEvent(event) {
+    setEditingEvent(event._id);
+    setEventForm({ title: event.title || '', description: event.description || '', category: event.category || '', location: event.location || '', startAt: localDateTime(new Date(event.startAt)), capacity: event.capacity || 50, status: event.status || 'published', requiresClubMembership: Boolean(event.requiresClubMembership) });
+  }
+
+  async function saveEvent(event) {
+    event.preventDefault(); setBusy(true); setError(''); setMessage('');
+    try {
+      const payload = { ...eventForm, startAt: new Date(eventForm.startAt).toISOString(), capacity: Number(eventForm.capacity), club: id };
+      const data = await request(editingEvent ? `/events/${editingEvent}` : '/events', { method: editingEvent ? 'PUT' : 'POST', body: JSON.stringify(payload) });
+      setMessage(data.message || 'Đã lưu sự kiện.'); setEventForm(blankEvent()); setEditingEvent(null); await loadEvents();
+    } catch (err) { setError(err.message); }
+    finally { setBusy(false); }
+  }
+
+  async function deleteEvent(event) {
+    if (!window.confirm(`Xóa sự kiện “${event.title}”?`)) return;
+    setBusy(true); setError(''); setMessage('');
+    try { const data = await request(`/events/${event._id}`, { method: 'DELETE' }); setMessage(data.message); await loadEvents(); }
+    catch (err) { setError(err.message); }
+    finally { setBusy(false); }
+  }
+
   if (loading) return <div className="container page"><Loading/></div>;
   if (!club) return <section className="container page"><ErrorMessage>{error || 'Không tìm thấy câu lạc bộ.'}</ErrorMessage><Link to="/clubs" className="back-link"><ArrowLeft size={16}/> Trở về câu lạc bộ</Link></section>;
 
@@ -123,6 +160,26 @@ export default function ClubDetail() {
         {item.status === 'pending' && <><button className="icon-action success" title="Duyệt" disabled={busy} onClick={() => updateMember(item.user?._id, { status: 'approved' })}><Check size={16}/></button><button className="icon-action danger" title="Từ chối" disabled={busy} onClick={() => updateMember(item.user?._id, { status: 'rejected' })}><X size={16}/></button></>}
         {item.status === 'approved' && item.role !== 'owner' && <>{(user?.role === 'admin' || membership?.role === 'owner') && <button className="icon-action" title={item.role === 'moderator' ? 'Hạ xuống thành viên' : 'Bổ nhiệm điều phối viên'} disabled={busy} onClick={() => updateMember(item.user?._id, { role: item.role === 'moderator' ? 'member' : 'moderator' })}><ShieldCheck size={16}/></button>}{(user?.role === 'admin' || membership?.role === 'owner') && <button className="icon-action" title="Chuyển quyền Chủ nhiệm" disabled={busy} onClick={() => transferOwnership(item.user?._id, item.user?.name || 'thành viên')}><Crown size={16}/></button>}{(item.role !== 'moderator' || membership?.role === 'owner' || user?.role === 'admin') && <button className="icon-action danger" title="Xóa khỏi CLB" disabled={busy} onClick={() => removeMember(item.user?._id, item.user?.name || 'thành viên')}><Trash2 size={16}/></button>}</>}
       </div></div>)}</div> : <Empty text="Chưa có thành viên hoặc yêu cầu tham gia" desc="Khi sinh viên gửi yêu cầu, danh sách sẽ xuất hiện tại đây."/>}
+    </section>}
+
+    {canManage && <section className="management-panel">
+      <div className="section-title"><div><span className="eyebrow">EVENT MANAGEMENT</span><h2>Quản lý sự kiện</h2><p>Tạo, cập nhật hoặc xóa sự kiện của câu lạc bộ này.</p></div><span className="status-pill approved"><CalendarDays size={14}/> {events.length} sự kiện</span></div>
+      <div className="admin-grid">
+        <form className="form-panel" onSubmit={saveEvent}>
+          <div className="form-heading"><div><span className="eyebrow">CLUB EVENTS</span><h3>{editingEvent ? 'Cập nhật sự kiện' : 'Tạo sự kiện mới'}</h3></div>{editingEvent && <button type="button" className="icon-action" title="Hủy chỉnh sửa" onClick={() => { setEditingEvent(null); setEventForm(blankEvent()); }}><X size={16}/></button>}</div>
+          <label>Tên sự kiện<input required minLength="3" value={eventForm.title} onChange={(e) => setEventForm({ ...eventForm, title: e.target.value })}/></label>
+          <label>Mô tả<textarea required rows="3" value={eventForm.description} onChange={(e) => setEventForm({ ...eventForm, description: e.target.value })}/></label>
+          <div className="form-two-col"><label>Danh mục<input value={eventForm.category} onChange={(e) => setEventForm({ ...eventForm, category: e.target.value })}/></label><label>Sức chứa<input type="number" min="1" required value={eventForm.capacity} onChange={(e) => setEventForm({ ...eventForm, capacity: e.target.value })}/></label></div>
+          <label>Địa điểm<input required value={eventForm.location} onChange={(e) => setEventForm({ ...eventForm, location: e.target.value })}/></label>
+          <label>Thời gian bắt đầu<input type="datetime-local" required value={eventForm.startAt} onChange={(e) => setEventForm({ ...eventForm, startAt: e.target.value })}/></label>
+          <label>Trạng thái<select value={eventForm.status} onChange={(e) => setEventForm({ ...eventForm, status: e.target.value })}><option value="published">Công khai</option><option value="draft">Bản nháp</option><option value="cancelled">Đã hủy</option></select></label>
+          <label className="checkbox-label"><input type="checkbox" checked={eventForm.requiresClubMembership} onChange={(e) => setEventForm({ ...eventForm, requiresClubMembership: e.target.checked })}/> Chỉ thành viên CLB đã được duyệt mới được đăng ký</label>
+          <button className="btn btn-primary" disabled={busy}><Plus size={16}/>{busy ? 'Đang lưu...' : editingEvent ? 'Lưu thay đổi' : 'Tạo sự kiện'}</button>
+        </form>
+        <div className="admin-list-panel"><div className="section-title"><div><span className="eyebrow">EVENT DIRECTORY</span><h3>Sự kiện của CLB</h3></div></div>
+          {events.length ? <div className="admin-item-list">{events.map((event) => <div className="admin-item" key={event._id}><div className="activity-icon"><CalendarDays/></div><div className="admin-item-info"><strong>{event.title}</strong><span>{new Date(event.startAt).toLocaleString('vi-VN')} · {event.registrationsCount || 0}/{event.capacity || '∞'} người</span><span className={`status-pill ${event.status === 'published' ? 'approved' : event.status === 'draft' ? 'pending' : 'rejected'}`}>{event.status === 'published' ? 'Công khai' : event.status === 'draft' ? 'Bản nháp' : 'Đã hủy'}</span></div><div className="admin-item-actions"><button className="icon-action" title="Sửa sự kiện" disabled={busy} onClick={() => startEditEvent(event)}><Edit3 size={16}/></button><button className="icon-action danger" title="Xóa sự kiện" disabled={busy} onClick={() => deleteEvent(event)}><Trash2 size={16}/></button></div></div>)}</div> : <Empty text="CLB chưa có sự kiện" desc="Tạo sự kiện đầu tiên bằng biểu mẫu bên cạnh."/>}
+        </div>
+      </div>
     </section>}
   </section>;
 }
