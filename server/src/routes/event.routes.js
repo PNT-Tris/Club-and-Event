@@ -12,19 +12,6 @@ async function canManageEvent(user, clubId) {
   return Boolean(await Membership.exists({ club: clubId, user: user._id, status: 'approved', role: { $in: ['owner', 'moderator'] } }));
 }
 
-// Kiểm tra quyền duyệt điểm danh
-async function canApproveAttendance(user, clubId) {
-  if (user.role === 'admin') return true;
-  if (!clubId) return false;
-
-  return Boolean(await Membership.exists({
-    club: clubId,
-    user: user._id,
-    status: 'approved',
-    role: 'owner'
-  }));
-}
-
 router.get('/mine/registrations', protect, async (req, res, next) => {
   try {
     const events = await Event.find({ 'registrations.user': req.user._id })
@@ -192,18 +179,20 @@ router.get('/:id/registrations', protect, async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-// Điều phối viên xác nhận thành viên có mặt tại sự kiện
+// Điều phối viên cập nhật trạng thái điểm danh của thành viên
 router.patch('/:id/attendance/:userId', protect, async (req, res, next) => {
   try {
     const event = await Event.findById(req.params.id);
-    if (!event) return res.status(404).json({ message: 'Không tìm thấy sự kiện.' });
+    if (!event) {
+      return res.status(404).json({ message: 'Không tìm thấy sự kiện.' });
+    }
 
     if (!(await canManageEvent(req.user, event.club))) {
       return res.status(403).json({ message: 'Bạn không có quyền điểm danh sự kiện này.' });
     }
 
-    if (req.body.action !== 'check-in') {
-      return res.status(400).json({ message: 'Thao tác điểm danh không hợp lệ.' });
+    if (typeof req.body.attended !== 'boolean') {
+      return res.status(400).json({ message: 'Trạng thái điểm danh không hợp lệ.' });
     }
 
     const registration = event.registrations.find(
@@ -214,66 +203,16 @@ router.patch('/:id/attendance/:userId', protect, async (req, res, next) => {
       return res.status(404).json({ message: 'Người dùng chưa đăng ký sự kiện.' });
     }
 
-    if (registration.attendanceStatus === 'pending' || registration.attendanceStatus === 'approved') {
-      return res.status(400).json({ message: 'Thành viên đã được ghi nhận điểm danh.' });
-    }
-
-    registration.attendanceStatus = 'pending';
-    registration.attended = false;
-    registration.checkedInAt = new Date();
-    registration.checkedInBy = req.user._id;
-    registration.reviewedAt = undefined;
-    registration.reviewedBy = undefined;
-    registration.rejectionReason = '';
-
-    await event.save();
-
-    res.json({ message: 'Đã ghi nhận có mặt, đang chờ duyệt.' });
-  } catch (error) { next(error); }
-});
-
-// Admin hoặc chủ nhiệm CLB duyệt/từ chối điểm danh
-router.patch('/:id/attendance/:userId/review', protect, async (req, res, next) => {
-  try {
-    const event = await Event.findById(req.params.id);
-    if (!event) return res.status(404).json({ message: 'Không tìm thấy sự kiện.' });
-
-    if (!(await canApproveAttendance(req.user, event.club))) {
-      return res.status(403).json({ message: 'Bạn không có quyền duyệt điểm danh sự kiện này.' });
-    }
-
-    const { action, rejectionReason } = req.body;
-
-    if (!['approve', 'reject'].includes(action)) {
-      return res.status(400).json({ message: 'Thao tác duyệt điểm danh không hợp lệ.' });
-    }
-
-    const registration = event.registrations.find(
-      (item) => String(item.user) === String(req.params.userId)
-    );
-
-    if (!registration) {
-      return res.status(404).json({ message: 'Người dùng chưa đăng ký sự kiện.' });
-    }
-
-    if (registration.attendanceStatus !== 'pending') {
-      return res.status(400).json({ message: 'Chỉ có thể duyệt hoặc từ chối lượt điểm danh đang chờ.' });
-    }
-
-    registration.attendanceStatus = action === 'approve' ? 'approved' : 'rejected';
-    registration.attended = action === 'approve';
-    registration.reviewedAt = new Date();
-    registration.reviewedBy = req.user._id;
-    registration.rejectionReason = action === 'reject'
-      ? String(rejectionReason || '').trim()
-      : '';
+    registration.attended = req.body.attended;
 
     await event.save();
 
     res.json({
-      message: action === 'approve' ? 'Đã duyệt điểm danh.' : 'Đã từ chối điểm danh.',
-      attendanceStatus: registration.attendanceStatus
+      message: 'Đã cập nhật trạng thái điểm danh.',
+      attended: registration.attended
     });
-  } catch (error) { next(error); }
+  } catch (error) {
+    next(error);
+  }
 });
 export default router;

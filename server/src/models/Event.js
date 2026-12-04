@@ -1,28 +1,12 @@
+
 import mongoose from 'mongoose';
 
 const registrationSchema = new mongoose.Schema({
   user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   registeredAt: { type: Date, default: Date.now },
 
-  // Trạng thái tham dự cũ, giữ lại để tương thích dữ liệu hiện tại
-  attended: { type: Boolean, default: false },
-
   // Trạng thái điểm danh
-  attendanceStatus: {
-    type: String,
-    enum: ['absent', 'pending', 'approved', 'rejected'],
-    default: 'absent'
-  },
-
-  // Thông tin người xác nhận có mặt
-  checkedInAt: Date,
-  checkedInBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
-
-  // Thông tin người xét duyệt điểm danh
-  reviewedAt: Date,
-  reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
-  // Lý do từ chối điểm danh (nếu có)
-  rejectionReason: { type: String, default: '' }
+  attended: { type: Boolean, default: false }
 }, { _id: false });
 
 const eventSchema = new mongoose.Schema({
@@ -52,6 +36,7 @@ eventSchema.pre('validate', function (next) {
 eventSchema.virtual('registrationsCount').get(function () {
   return this.registrations?.length || 0;
 });
+
 eventSchema.set('toJSON', { virtuals: true });
 eventSchema.set('toObject', { virtuals: true });
 
