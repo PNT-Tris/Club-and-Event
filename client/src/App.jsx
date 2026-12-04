@@ -11,6 +11,7 @@ import Dashboard from './pages/Dashboard';
 import Auth from './pages/Auth';
 import Profile from './pages/Profile';
 import MyActivities from './pages/MyActivities';
+import AttendanceManagement from './pages/AttendanceManagement';
 import ClubApplicationForm from './pages/ClubApplicationForm';
 import MyClubApplications from './pages/MyClubApplications';
 import NotFound from './pages/NotFound';
@@ -111,6 +112,7 @@ export default function App() {
         <NavLink to="/events" onClick={closeMenu}><CalendarDays size={17}/> Sự kiện</NavLink>
         <NavLink to="/clubs" onClick={closeMenu}><Users size={17}/> Câu lạc bộ</NavLink>
         {user && <NavLink to="/my-activities" onClick={closeMenu}><ClipboardList size={17}/> Hoạt động của tôi</NavLink>}
+        {user && <NavLink to="/attendance-management" onClick={closeMenu}>Quản lý điểm danh</NavLink>}
         {user && <NavLink to="/my-club-applications" onClick={closeMenu}>Hồ sơ CLB</NavLink>}
         {user && <NavLink to="/profile" onClick={closeMenu}><UserRound size={17}/> Cá nhân</NavLink>}
         {user?.role === 'admin' && <NavLink to="/dashboard" onClick={closeMenu}><LayoutDashboard size={17}/> Quản trị</NavLink>}
@@ -144,6 +146,7 @@ export default function App() {
       <Route path="/club-applications/new" element={<ClubApplicationForm/>}/><Route path="/my-club-applications" element={<MyClubApplications/>}/>
       <Route path="/dashboard" element={<Dashboard/>}/><Route path="/auth" element={<Auth/>}/>
       <Route path="/profile" element={user ? <Profile/> : <ProtectedHint/>}/><Route path="/my-activities" element={user ? <MyActivities/> : <ProtectedHint/>}/>
+      <Route path="/attendance-management" element={user ? <AttendanceManagement/> : <ProtectedHint/>}/>
       <Route path="*" element={<NotFound/>}/>
     </Routes></main>
     <footer><div className="footer-inner"><Link to="/" className="brand">Club<span>Hub</span></Link><p>Nơi cộng đồng gặp gỡ, ý tưởng bắt đầu.</p><small>© 2026 ClubHub · Student community platform</small></div></footer>

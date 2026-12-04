@@ -1,8 +1,11 @@
+
 import mongoose from 'mongoose';
 
 const registrationSchema = new mongoose.Schema({
   user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   registeredAt: { type: Date, default: Date.now },
+
+  // Trạng thái điểm danh
   attended: { type: Boolean, default: false }
 }, { _id: false });
 
@@ -33,6 +36,7 @@ eventSchema.pre('validate', function (next) {
 eventSchema.virtual('registrationsCount').get(function () {
   return this.registrations?.length || 0;
 });
+
 eventSchema.set('toJSON', { virtuals: true });
 eventSchema.set('toObject', { virtuals: true });
 

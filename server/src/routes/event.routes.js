@@ -179,17 +179,40 @@ router.get('/:id/registrations', protect, async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+// Điều phối viên cập nhật trạng thái điểm danh của thành viên
 router.patch('/:id/attendance/:userId', protect, async (req, res, next) => {
   try {
     const event = await Event.findById(req.params.id);
-    if (!event) return res.status(404).json({ message: 'Không tìm thấy sự kiện.' });
-    if (!(await canManageEvent(req.user, event.club))) return res.status(403).json({ message: 'Bạn không có quyền điểm danh sự kiện này.' });
-    const registration = event.registrations.find((item) => String(item.user) === String(req.params.userId));
-    if (!registration) return res.status(404).json({ message: 'Người dùng chưa đăng ký sự kiện.' });
-    registration.attended = Boolean(req.body.attended);
-    await event.save();
-    res.json({ message: 'Đã cập nhật trạng thái điểm danh.', attended: registration.attended });
-  } catch (error) { next(error); }
-});
+    if (!event) {
+      return res.status(404).json({ message: 'Không tìm thấy sự kiện.' });
+    }
 
+    if (!(await canManageEvent(req.user, event.club))) {
+      return res.status(403).json({ message: 'Bạn không có quyền điểm danh sự kiện này.' });
+    }
+
+    if (typeof req.body.attended !== 'boolean') {
+      return res.status(400).json({ message: 'Trạng thái điểm danh không hợp lệ.' });
+    }
+
+    const registration = event.registrations.find(
+      (item) => String(item.user) === String(req.params.userId)
+    );
+
+    if (!registration) {
+      return res.status(404).json({ message: 'Người dùng chưa đăng ký sự kiện.' });
+    }
+
+    registration.attended = req.body.attended;
+
+    await event.save();
+
+    res.json({
+      message: 'Đã cập nhật trạng thái điểm danh.',
+      attended: registration.attended
+    });
+  } catch (error) {
+    next(error);
+  }
+});
 export default router;
